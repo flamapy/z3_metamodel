@@ -253,34 +253,30 @@ class FmToZ3(ModelToModel):
         formula = z3.Or(no_child_formula, z3.And(one_child_formula, parent))
         self.destination_model.add_constraint(formula)
 
-    def _build_literals(self, children: list[Any], combination: tuple[Any, ...]) -> list[Any]:
-        """Build a list of Z3 literals for a cardinality combination."""
-        return [ch if ch in combination else z3.Not(ch) for ch in children]
-
     def _add_active_parent_constraints(self,
                                        parent: Any,
                                        children: list[Any],
                                        card_min: int,
                                        card_max: int) -> None:
-        """Add constraints enforced when the parent feature is active."""
+        """Forbid each selection size outside [card_min..card_max] when the parent is active.
+
+        One clause ``-parent | (-c for selected c) | (c for unselected c)`` per forbidden
+        combination, as ClauseSet (the PySAT translation) does.
+        """
         for val in range(len(children) + 1):
             if val < card_min or val > card_max:
-                for combination in itertools.combinations(children, val):
-                    literals = self._build_literals(children, combination)
+                for selected in itertools.combinations(range(len(children)), val):
+                    literals = [z3.Not(ch) if i in selected else ch
+                                for i, ch in enumerate(children)]
                     # A group without children that still needs one cannot have its parent.
                     self.destination_model.add_constraint(
-                        z3.Implies(parent, z3.Not(z3.And(*literals))) if literals
-                        else z3.Not(parent)
+                        z3.Or(z3.Not(parent), *literals) if literals else z3.Not(parent)
                     )
 
     def _add_inactive_parent_constraints(self, parent: Any, children: list[Any]) -> None:
-        """Add constraints enforced when the parent feature is inactive."""
-        for val in range(1, len(children) + 1):
-            for combination in itertools.combinations(children, val):
-                literals = self._build_literals(children, combination)
-                self.destination_model.add_constraint(
-                    z3.Implies(z3.Not(parent), z3.Not(z3.And(*literals)))
-                )
+        """Every selected child implies the parent: one constraint per child."""
+        for child in children:
+            self.destination_model.add_constraint(z3.Implies(child, parent))
 
     def _add_cardinality_formula(self, relation: Relation) -> None:
         parent_var = self.destination_model.get_variable(relation.parent.name)
