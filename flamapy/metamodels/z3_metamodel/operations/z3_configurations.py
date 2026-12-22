@@ -72,12 +72,9 @@ def configurations(model: Z3Model,
         if partial_configuration.is_full:
             LOGGER.warning("Full configuration provided.")
             return []  # Full configuration provided
+        partial_configuration.check_elements(model.features)
         config_constraints = []
         for feature_name, feature_value in partial_configuration.elements.items():
-            if feature_name not in model.features:
-                LOGGER.error(f"ERROR: the feature '{feature_name}' of the partial "
-                             "configuration does not exist in the Z3 model.")
-                return []
             feature_info = model.features[feature_name]
             constraints = Z3Model.create_feature_constraints(feature_value,
                                                              feature_info,

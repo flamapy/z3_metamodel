@@ -18,7 +18,8 @@ PRECISION = 4
 def _read_model(path: str) -> Z3Model:
     z3_model = None  # Initialize z3_model to None
     if path.endswith('.uvl'):
-        feature_model = UVLReader(path).transform()
+        # Read even when malformed: the encoding has checks of its own.
+        feature_model = UVLReader(path, allow_malformed_model=True).transform()
         z3_model = FmToZ3(feature_model).transform()
     else:
         raise ValueError(f"Unsupported file extension for path: {path}")

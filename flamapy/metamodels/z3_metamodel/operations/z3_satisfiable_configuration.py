@@ -1,4 +1,3 @@
-import logging
 from typing import cast
 
 import z3
@@ -7,9 +6,6 @@ from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import SatisfiableConfiguration
 from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 from flamapy.metamodels.z3_metamodel.models import Z3Model
-
-
-LOGGER = logging.getLogger(__name__)
 
 
 class Z3SatisfiableConfiguration(SatisfiableConfiguration):
@@ -34,6 +30,7 @@ class Z3SatisfiableConfiguration(SatisfiableConfiguration):
 
 
 def satisfiable_configuration(z3_model: Z3Model, configuration: Configuration) -> bool:
+    configuration.check_elements(z3_model.features)
     solver = z3.Solver(ctx=z3_model.ctx)
 
     # 1. Add the model constraints to the solver
@@ -42,10 +39,6 @@ def satisfiable_configuration(z3_model: Z3Model, configuration: Configuration) -
     config_ctcs = []
     if not configuration.is_full:  # Partial configuration: iterate only over configured features
         for feature_name, feature_value in configuration.elements.items():
-            if feature_name not in z3_model.features:
-                LOGGER.error(f"ERROR: the feature '{feature_name}' of the configuration " \
-                             "does not exist in the Z3 model.")
-                return False
             feature_info = z3_model.features[feature_name]
             # Create and add the constraints for feature_name with feature_value
             constraints = Z3Model.create_feature_constraints(feature_value,
@@ -53,14 +46,6 @@ def satisfiable_configuration(z3_model: Z3Model, configuration: Configuration) -
                                                              z3_model.ctx)
             config_ctcs.extend(constraints)
     else:  # Complete (full) configuration: iterate over all features in the model
-        model_features_set = set(z3_model.features.keys())
-        config_features_set = set(configuration.elements.keys())
-        extra_features = config_features_set - model_features_set
-        if extra_features:
-            LOGGER.error(f"ERROR: The configuration contains extra features that do not exist "
-                         f"in the model: {extra_features}")
-            return False
-
         for feature_name, feature_info in z3_model.features.items():
             feature_value = configuration.elements.get(feature_name, False)
             # Create and add the constraints for feature_name with feature_value

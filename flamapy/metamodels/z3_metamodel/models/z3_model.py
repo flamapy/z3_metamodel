@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import z3
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.models import VariabilityModel
 
 from flamapy.metamodels.fm_metamodel.models import FeatureType, AttributeType
@@ -19,6 +20,22 @@ class FeatureInfo:
     val: Optional[Any]     # Int/Real/String Ref or None for pure boolean features
     ftype: FeatureType     # "bool", "int", "real", "string"
     attributes: dict[str, dict[str, Any]]  # attr_name -> {"var": z3var, "type": ...}
+
+
+def _check_value(feature: FeatureInfo, value: Any) -> None:
+    """Raise a FlamaException for a value that the type of the feature does not admit."""
+    if value is None or isinstance(value, bool) or feature.ftype == FeatureType.STRING:
+        return
+    number = isinstance(value, (int, float))
+    if feature.ftype == FeatureType.INTEGER:
+        valid, expected = number and value == int(value), 'an integer'
+    elif feature.ftype == FeatureType.REAL:
+        valid, expected = number, 'a number'
+    else:
+        valid, expected = number, 'true or false'
+    if not valid:
+        raise FlamaException(f"The configuration gives the {feature.ftype.value} feature "
+                             f"'{feature.name}' the value {value!r}: expected {expected}")
 
 
 class Z3Model(VariabilityModel):
@@ -208,7 +225,10 @@ class Z3Model(VariabilityModel):
             sel_var = feature_info.sel
             constraints.append(sel_var == z3.BoolVal(True, ctx=context))
             # Constraint B (Only for Features with value):
-            if feature_info.ftype in [FeatureType.INTEGER, FeatureType.REAL, FeatureType.STRING]:
+            # True or no value (None) only select it: any value is allowed.
+            _check_value(feature_info, feature_value)
+            if (feature_info.ftype != FeatureType.BOOLEAN
+                    and feature_value is not None and feature_value is not True):
                 # The value variable (val) must be equal to the configuration value.
                 if feature_info.val is None:
                     raise ValueError(f'Feature {feature_info.name} has no value expression.')
