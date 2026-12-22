@@ -3,6 +3,7 @@ from typing import Any, cast, Optional
 
 import z3
 
+from flamapy.core.exceptions import InvalidInput
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Operation
 from flamapy.metamodels.z3_metamodel.models import Z3Model
@@ -33,7 +34,7 @@ class Z3VariableBounds(Operation):
 
     def execute(self, model: VariabilityModel) -> 'Z3VariableBounds':
         if self._variable_name is None:
-            raise ValueError("Variable name must be set before execution.")
+            raise InvalidInput('The variable to analyse is not set: use set_variable_name.')
 
         z3_model = cast(Z3Model, model)
         self._result = variable_bounds_logic(z3_model, self._variable_name)

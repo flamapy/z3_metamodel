@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import z3
 
-from flamapy.core.exceptions import FlamaException
+from flamapy.core.exceptions import ElementNotFound, FlamaException
 from flamapy.core.models import VariabilityModel
 
 from flamapy.metamodels.fm_metamodel.models import FeatureType, AttributeType
@@ -156,7 +156,7 @@ class Z3Model(VariabilityModel):
                       const_value: Optional[Any]=None) -> Optional[Any]:
         """Add an attribute to a feature (attributes are typed variables)."""
         if feature_name not in self.features:
-            raise KeyError(feature_name)
+            raise ElementNotFound(f"Feature '{feature_name}' is not in the model.")
         info = self.features[feature_name]
         var_name = f"{feature_name}.{attr_name}"
         var, default_value = self._create_attribute_var(attr_type, var_name)
