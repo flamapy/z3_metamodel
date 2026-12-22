@@ -42,10 +42,15 @@ class Z3AttributeOptimization(AttributeOptimization):
         for attr_name in self._attributes:
             if attr_name not in z3_model.attributes_types:
                 raise FlamaException(f'Attribute "{attr_name}" not found in the model.')
-            attr_type = z3_model.attributes_types[attr_name]
-            if attr_type not in [AttributeType.INTEGER, AttributeType.REAL]:
-                raise FlamaException(f'Only numerical attributes (Integer, Real) can be optimized.'
-                                     f' Attribute "{attr_name}" is of type {attr_type}.')
+            # Each feature may declare the attribute with its own type.
+            for feature_name, info in z3_model.features.items():
+                attribute = info.attributes.get(attr_name)
+                if attribute is not None and attribute['type'] not in (
+                        AttributeType.INTEGER, AttributeType.REAL):
+                    raise FlamaException(
+                        'Only numerical attributes (Integer, Real) can be optimized. Attribute '
+                        f'"{attr_name}" of feature "{feature_name}" is '
+                        f'{attribute["type"].value}.')
         self._result = optimize_pareto(z3_model, self._attributes)
         return self
 

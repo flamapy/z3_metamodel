@@ -527,6 +527,7 @@ class FmToZ3(ModelToModel):
                 raise FlamaException(f'Unsupported feature: {right_expr.name}')
         else:
             feature = self.source_model.root
+        self._check_can_be_added(UVL_OPERATORS.get(node.data, str(node.data)), attr_name, feature)
         attributes_vars, selectors = self._collect_attribute_vars(attr_name, feature)
         if node.data == ASTOperation.SUM:
             return z3.Sum(attributes_vars)
@@ -542,6 +543,18 @@ class FmToZ3(ModelToModel):
         if z3.is_int(total):
             total = z3.ToReal(total)
         return total / z3.ToReal(count)
+
+    @staticmethod
+    def _check_can_be_added(function: str, attr_name: str, root_feature: Feature) -> None:
+        """Features may declare one attribute with different types: sum and avg take the
+        numeric (and Boolean, as 0/1) ones, and cannot add a text or a list."""
+        for feature in get_subtree(root_feature):
+            for attribute in feature.get_attributes():
+                if attribute.name == attr_name and attribute.attribute_type in (
+                        AttributeType.STRING, AttributeType.VECTOR, AttributeType.NESTED):
+                    raise FlamaException(
+                        f"{function} needs a numeric attribute: '{attr_name}' of feature "
+                        f"'{feature.name}' is {attribute.attribute_type.value}")
 
     def _collect_attribute_vars(self, attr_name: str,
                                 root_feature: Feature) -> tuple[list[Any], list[Any]]:
