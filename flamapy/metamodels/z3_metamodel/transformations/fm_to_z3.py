@@ -22,6 +22,9 @@ from flamapy.metamodels.fm_metamodel.models import (
     FeatureType,
     AttributeType
 )
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    warn_feature_cardinalities,
+)
 from flamapy.metamodels.fm_metamodel.transformations.uvl_writer import UVL_OPERATORS
 
 from flamapy.metamodels.z3_metamodel.models import Z3Model, FeatureInfo
@@ -104,6 +107,7 @@ class FmToZ3(ModelToModel):
         self._definedness: list[Any] = []
 
     def transform(self) -> Z3Model:
+        warn_feature_cardinalities(self.source_model, 'Z3 encoding')
         self.destination_model = Z3Model()
         self.destination_model.original_model = self.source_model
         self._declare_features()
