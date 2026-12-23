@@ -1,4 +1,3 @@
-import itertools
 import logging
 from typing import Any, Optional
 
@@ -171,13 +170,9 @@ class FmToZ3(ModelToModel):
             self._add_optional_formula(relation)
         elif relation.is_or():
             self._add_or_formula(relation)
-        elif relation.is_alternative():
-            self._add_alternative_formula(relation)
-        elif relation.is_mutex():
-            self._add_mutex_formula(relation)
         else:
-            # Any other [min..max], including one-child groups such as [0..0] or [1..2] that
-            # Relation.is_cardinal() does not cover (it needs two children), as ClauseSet does.
+            # Any other [min..max]: alternative [1..1] and mutex [0..1] groups, cardinality
+            # groups, and one-child groups such as [0..0] or [1..2].
             self._add_cardinality_formula(relation)
 
     def _add_mandatory_formula(self, relation: Relation) -> None:
@@ -218,85 +213,37 @@ class FmToZ3(ModelToModel):
         formula = (parent == z3.Or(*children))
         self.destination_model.add_constraint(formula)
 
-    def _add_alternative_formula(self, relation: Relation) -> None:
-        formulas = []
-        parent_variable = self.destination_model.get_variable(relation.parent.name)
-        if parent_variable is None:
-            raise FlamaException(f'Unsupported feature: {relation.parent.name}')
-        parent = parent_variable.sel
-        children = []
-        for child in relation.children:
-            child_variable = self.destination_model.get_variable(child.name)
-            if child_variable is None:
-                raise FlamaException(f'Unsupported feature: {child.name}')
-            children.append(child_variable.sel)
-        for child in children:
-            children_negatives = set(children) - {child}
-            formula = (child == z3.And([z3.Not(ch) for ch in children_negatives] + [parent]))
-            formulas.append(formula)
-        formula = z3.And(*formulas)
-        self.destination_model.add_constraint(formula)
-
-    def _add_mutex_formula(self, relation: Relation) -> None:
-        parent_variable = self.destination_model.get_variable(relation.parent.name)
-        if parent_variable is None:
-            raise FlamaException(f'Unsupported feature: {relation.parent.name}')
-        parent = parent_variable.sel
-        children = set()
-        for child in relation.children:
-            child_variable = self.destination_model.get_variable(child.name)
-            if child_variable is None:
-                raise FlamaException(f'Unsupported feature: {child.name}')
-            children.add(child_variable.sel)
-        one_child_formula = []
-        for child in children:
-            other_children_or = z3.Or(*list(children - {child}))
-            one_child_formula.append(z3.Not(child) == other_children_or)
-        one_child_formula = z3.And(*one_child_formula)
-        no_child_formula = z3.And(*[z3.Not(ch) for ch in children])
-        formula = z3.Or(no_child_formula, z3.And(one_child_formula, parent))
-        self.destination_model.add_constraint(formula)
-
-    def _add_active_parent_constraints(self,
-                                       parent: Any,
-                                       children: list[Any],
-                                       card_min: int,
-                                       card_max: int) -> None:
-        """Forbid each selection size outside [card_min..card_max] when the parent is active.
-
-        One clause ``-parent | (-c for selected c) | (c for unselected c)`` per forbidden
-        combination, as ClauseSet (the PySAT translation) does.
-        """
-        for val in range(len(children) + 1):
-            if val < card_min or val > card_max:
-                for selected in itertools.combinations(range(len(children)), val):
-                    literals = [z3.Not(ch) if i in selected else ch
-                                for i, ch in enumerate(children)]
-                    # A group without children that still needs one cannot have its parent.
-                    self.destination_model.add_constraint(
-                        z3.Or(z3.Not(parent), *literals) if literals else z3.Not(parent)
-                    )
-
-    def _add_inactive_parent_constraints(self, parent: Any, children: list[Any]) -> None:
-        """Every selected child implies the parent: one constraint per child."""
-        for child in children:
-            self.destination_model.add_constraint(z3.Implies(child, parent))
-
     def _add_cardinality_formula(self, relation: Relation) -> None:
+        """[card_min..card_max] group: every selected child implies the parent, and a selected
+        parent has between card_min and card_max selected children.
+
+        The meaning is that of ClauseSet (used by the SAT-based plugins) and of the BDD plugin,
+        which forbid each selection outside the bounds with its own clause. Z3's native
+        AtLeast and AtMost say the same with a size linear in the children, instead of a
+        combinatorial number of clauses.
+        """
         parent_var = self.destination_model.get_variable(relation.parent.name)
         if parent_var is None:
             raise FlamaException(f'Unsupported feature: {relation.parent.name}')
         parent = parent_var.sel
         children = []
-        for child in relation.children:
+        for child in dict.fromkeys(relation.children):
             child_var = self.destination_model.get_variable(child.name)
             if child_var is None:
                 raise FlamaException(f'Unsupported feature: {child.name}')
             children.append(child_var.sel)
         card_min = relation.card_min
         card_max = relation.card_max if relation.card_max != -1 else len(children)
-        self._add_active_parent_constraints(parent, children, card_min, card_max)
-        self._add_inactive_parent_constraints(parent, children)
+        for child in children:
+            self.destination_model.add_constraint(z3.Implies(child, parent))
+        if card_min > 0:
+            # A group without children that still needs one cannot have its parent.
+            self.destination_model.add_constraint(
+                z3.Implies(parent, z3.AtLeast(*children, card_min)) if children
+                else z3.Not(parent)
+            )
+        if card_max < len(children):
+            self.destination_model.add_constraint(z3.AtMost(*children, card_max))
 
     def _add_constraint_formula(self, ctc: Constraint) -> None:
         if self.cnf_method == 'tseytin' and self._is_propositional_boolean(ctc):
