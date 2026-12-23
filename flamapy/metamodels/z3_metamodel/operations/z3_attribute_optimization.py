@@ -22,7 +22,7 @@ class Z3AttributeOptimization(AttributeOptimization):
     """
 
     def __init__(self) -> None:
-        self._result: list[Configuration] = []
+        self._result: list[tuple[Configuration, dict[str, float]]] = []
         self._attributes: dict[str, OptimizationGoal] = {}
 
     def set_attributes(self, attributes: dict[str, OptimizationGoal]) -> None:
@@ -30,10 +30,10 @@ class Z3AttributeOptimization(AttributeOptimization):
             raise FlamaException("At least one attribute must be provided for optimization.")
         self._attributes = attributes
 
-    def optimize(self) -> list[Configuration]:
+    def optimize(self) -> list[tuple[Configuration, dict[str, float]]]:
         return self.get_result()
 
-    def get_result(self) -> list[Configuration]:
+    def get_result(self) -> list[tuple[Configuration, dict[str, float]]]:
         return self._result
 
     def execute(self, model: VariabilityModel) -> 'Z3AttributeOptimization':

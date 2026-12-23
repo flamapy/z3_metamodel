@@ -20,7 +20,7 @@ class Z3Configurations(Configurations):
         self._result: list[Configuration] = []
         self._partial_configuration: Optional[Configuration] = None
 
-    def set_partial_configuration(self, configuration: Configuration) -> None:
+    def set_partial_configuration(self, configuration: Optional[Configuration]) -> None:
         self._partial_configuration = configuration
 
     def get_result(self) -> list[Configuration]:
