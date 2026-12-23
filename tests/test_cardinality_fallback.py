@@ -1,13 +1,15 @@
 """Relations outside the standard shapes still need cardinality constraints."""
 
+import itertools
 import math
 import time
 
 import pytest
 
-from flamapy.metamodels.fm_metamodel.models import Feature, FeatureModel, Relation
+from flamapy.metamodels.fm_metamodel.models import ClauseSet, Feature, FeatureModel, Relation
 from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 from flamapy.metamodels.z3_metamodel.operations import (
+    Z3Configurations,
     Z3ConfigurationsNumber,
     Z3DeadFeatures,
     Z3Satisfiable,
@@ -95,3 +97,34 @@ def test_large_at_least_group_transforms_quickly() -> None:
     assert time.perf_counter() - start < 5
     assert len(z3_model.constraints) < 100
     assert Z3Satisfiable().execute(z3_model).get_result()
+
+
+@pytest.mark.parametrize("card_min,card_max", [(1, 3), (0, 6), (1, 1), (0, 1), (150, 150)])
+def test_large_bounded_group_transforms_quickly(card_min, card_max) -> None:
+    # One clause per forbidden selection would need about 2^300 of them.
+    start = time.perf_counter()
+    z3_model = FmToZ3(_model(card_min, card_max, 300, optional_parent=True)).transform()
+    assert time.perf_counter() - start < 2
+    assert len(z3_model.constraints) < 310
+    assert Z3Satisfiable().execute(z3_model).get_result()
+
+
+@pytest.mark.parametrize("optional_parent", [False, True])
+@pytest.mark.parametrize("children", range(1, 5))
+def test_groups_admit_the_same_configurations_as_the_sat_encoding(children,
+                                                                  optional_parent) -> None:
+    """Every [min..max], out-of-range bounds included, against the clauses of ClauseSet."""
+    for card_min in range(children + 2):
+        for card_max in (-1, *range(card_min, children + 3)):
+            model = _model(card_min, card_max, children, optional_parent)
+            clause_set = ClauseSet.from_feature_model(model)
+            names = clause_set.features
+            expected = set()
+            for values in itertools.product((False, True), repeat=len(names)):
+                chosen = dict(zip(names, values))
+                if all(any(chosen[abs(literal)] == (literal > 0) for literal in clause)
+                       for clause in clause_set.clauses):
+                    expected.add(frozenset(names[var] for var, on in chosen.items() if on))
+            found = Z3Configurations().execute(FmToZ3(model).transform()).get_result()
+            assert {frozenset(name for name, on in configuration.elements.items() if on)
+                    for configuration in found} == expected, (card_min, card_max)
