@@ -2,8 +2,10 @@ from typing import Mapping, TypeVar
 
 import z3
 
-from flamapy.metamodels.fm_metamodel.models import AttributeType
 from flamapy.metamodels.z3_metamodel.models import Z3Model
+from flamapy.metamodels.z3_metamodel.operations.relevant_constraints import (
+    relevant_constraints,
+)
 
 Key = TypeVar('Key')
 RANDOM_PHASES = 5  # the value of Z3's phase_selection
@@ -11,32 +13,37 @@ RANDOM_PHASES = 5  # the value of Z3's phase_selection
 
 def impossible_formulas(model: Z3Model, formulas: Mapping[Key, z3.BoolRef]) -> list[Key]:
     """The keys of the formulas that no configuration of the model satisfies, in order: all of
-    them if the model has no configurations.
+    them if the model has no configurations. The formulas can only have selection variables.
 
     On Boolean models, `Solver.consequences` finds them in one call. On models with numbers or
     strings it misses some, and the solver can give wrong answers afterwards (seen with Z3
-    4.14.1), so those models are only solved with plain checks.
+    4.14.1), so those models are only solved with plain checks. The values that no constraint
+    uses are left out first, which makes many models Boolean and the others smaller.
     """
-    if _is_boolean(model):
-        return _by_consequences(model, formulas)
-    return _by_models(model, formulas)
+    constraints, is_boolean = _constraints(model)
+    if is_boolean:
+        return _by_consequences(constraints, model.ctx, formulas)
+    return _by_models(constraints, model.ctx, formulas)
 
 
-def _solver(model: Z3Model) -> z3.Solver:
-    solver = z3.Solver(ctx=model.ctx)
-    solver.add(model.constraints)
+def _constraints(model: Z3Model) -> tuple[list[z3.BoolRef], bool]:
+    if (not model.attributes
+            and all(feature.val is None for feature in model.features.values())):
+        return model.constraints, True  # nothing to leave out
+    return relevant_constraints(model)
+
+
+def _solver(constraints: list[z3.BoolRef], ctx: z3.Context) -> z3.Solver:
+    solver = z3.Solver(ctx=ctx)
+    solver.add(constraints)
     return solver
 
 
-def _is_boolean(model: Z3Model) -> bool:
-    return (all(feature.val is None for feature in model.features.values())
-            and all(kind == AttributeType.BOOLEAN for kind in model.attributes_types.values()))
-
-
-def _by_consequences(model: Z3Model, formulas: Mapping[Key, z3.BoolRef]) -> list[Key]:
+def _by_consequences(constraints: list[z3.BoolRef], ctx: z3.Context,
+                     formulas: Mapping[Key, z3.BoolRef]) -> list[Key]:
     """The literals that the solver implies to be false, with an auxiliary variable for each
     formula that is not a literal."""
-    solver = _solver(model)
+    solver = _solver(constraints, ctx)
     literals: dict[Key, z3.BoolRef] = {}
     for key, formula in formulas.items():
         literals[key] = formula
@@ -49,7 +56,7 @@ def _by_consequences(model: Z3Model, formulas: Mapping[Key, z3.BoolRef]) -> list
     if status == z3.unsat:
         return list(formulas)
     if status != z3.sat:
-        return _by_models(model, formulas)
+        return _by_models(constraints, ctx, formulas)
     holds = {}  # variable -> the value it has in every configuration
     for consequence in implied:
         literal = consequence.arg(1)  # Implies(And(<assumptions>), literal)
@@ -63,13 +70,14 @@ def _by_consequences(model: Z3Model, formulas: Mapping[Key, z3.BoolRef]) -> list
     return impossible
 
 
-def _by_models(model: Z3Model, formulas: Mapping[Key, z3.BoolRef]) -> list[Key]:
+def _by_models(constraints: list[z3.BoolRef], ctx: z3.Context,
+               formulas: Mapping[Key, z3.BoolRef]) -> list[Key]:
     """Each call asks for a model of at least one pending formula and discards all those that the
     model satisfies; random phases make the models differ. When there is none, the formulas left
     are proven, all at once. If Z3 cannot decide them together, each one is tried alone, and
     only those it proves are returned.
     """
-    solver = _solver(model)
+    solver = _solver(constraints, ctx)
     solver.set('phase_selection', RANDOM_PHASES)
     pending = dict(formulas)
     while pending:

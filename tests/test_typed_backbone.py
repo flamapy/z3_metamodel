@@ -4,6 +4,7 @@ import z3
 
 from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 from flamapy.metamodels.z3_metamodel.operations import Z3Backbone, Z3FalseOptionalFeatures
+from flamapy.metamodels.z3_metamodel.operations.relevant_constraints import relevant_constraints
 from flamapy.metamodels.z3_metamodel.transformations import FmToZ3
 
 VARIANTS = {
@@ -156,9 +157,8 @@ def _write(tmp_path, text):
     return fm_model, FmToZ3(fm_model).transform()
 
 
-@pytest.mark.parametrize("name", VARIANTS)
-def test_against_one_check_per_feature(name, tmp_path):
-    fm_model, model = _write(tmp_path, VARIANTS[name])
+def _check(fm_model, model):
+    """The operations against one check per feature, with all the constraints."""
     solver = z3.Solver(ctx=model.ctx)
     solver.add(model.constraints)
     assert solver.check() == z3.sat
@@ -174,6 +174,46 @@ def test_against_one_check_per_feature(name, tmp_path):
                          z3.Not(selections[feature.name])) == z3.unsat]
     assert Z3Backbone().execute(model).get_result() == {"core": core, "dead": dead}
     assert Z3FalseOptionalFeatures().execute(model).get_result() == false_optional
+
+
+@pytest.mark.parametrize("name", VARIANTS)
+def test_against_one_check_per_feature(name, tmp_path):
+    _check(*_write(tmp_path, VARIANTS[name]))
+
+
+ATTRIBUTES = """features
+    R {Doc 'root'}
+        optional
+            A {Price 3, Hot true}
+            B {Price 5}
+            Integer N
+        or
+            C {Hot false}
+            D
+"""
+
+
+@pytest.mark.parametrize(("constraints", "n_left_out", "is_boolean"), [
+    ([], 11, True),  # two for each of the five attributes with a value, and one for N
+    (["A => B"], 11, True),
+    (["A.Hot => B"], 9, True),
+    # These look like the value of an attribute, but the selection depends on them.
+    (["A => B.Price == 4"], 9, False),
+    (["A => A.Price == 4"], 9, False),
+    (["!A => A.Price == 4"], 9, False),
+    (["A => N == 4", "B => N == 5"], 10, False),
+    (["N => N == 4"], 12, True),  # and this one is left out too: N can always be 4
+    (["A => A.Price == B.Price"], 7, False),
+    (["sum(Price) > 7"], 7, False),
+])
+def test_values_that_no_constraint_uses(constraints, n_left_out, is_boolean, tmp_path):
+    text = ATTRIBUTES
+    if constraints:
+        text += "constraints\n" + "".join(f"    {constraint}\n" for constraint in constraints)
+    fm_model, model = _write(tmp_path, text)
+    relevant, all_boolean = relevant_constraints(model)
+    assert (len(model.constraints) - len(relevant), all_boolean) == (n_left_out, is_boolean)
+    _check(fm_model, model)
 
 
 @pytest.mark.parametrize("constraint", ["A & !A", "N > 2 & N < 1"])
