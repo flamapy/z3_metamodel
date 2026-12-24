@@ -5,6 +5,7 @@ import z3
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Satisfiable
 from flamapy.metamodels.z3_metamodel.models import Z3Model
+from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
 
 
 class Z3Satisfiable(Satisfiable):
@@ -28,4 +29,4 @@ class Z3Satisfiable(Satisfiable):
 def is_satisfiable(model: Z3Model) -> bool:
     solver = z3.Solver(ctx=model.ctx)
     solver.add(model.constraints)
-    return solver.check() == z3.sat
+    return has_solution(solver)

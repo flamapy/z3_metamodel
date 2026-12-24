@@ -9,6 +9,7 @@ from flamapy.core.operations import Operation
 from flamapy.core.operations.descriptor import OperationDescriptor, Input
 from flamapy.metamodels.z3_metamodel.models import Z3Model
 from flamapy.metamodels.fm_metamodel.models import FeatureType
+from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
 
 
 LOGGER = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ def _find_bounds(model: Z3Model,
     """Determina los límites min/max de una variable Z3 NUMÉRICA."""
     solver_check = z3.Solver(ctx=model.ctx)
     solver_check.add(model.constraints)
-    if solver_check.check() == z3.unsat:
+    if not has_solution(solver_check):
         return "UNSAT", "UNSAT"
 
     # Minimización (min_bound)
@@ -87,12 +88,12 @@ def _find_bounds(model: Z3Model,
     opt_min.add(model.constraints)
     opt_min.minimize(var)
     min_bound: float | str = "ERROR"
-    if opt_min.check() == z3.sat:
+    if has_solution(opt_min):
         min_val_candidate = _get_value_from_z3_model(opt_min.model(), var, ftype)
         test_solver = z3.Solver(ctx=model.ctx)
         test_solver.add(model.constraints)
         test_solver.add(var < min_val_candidate)
-        if test_solver.check() == z3.sat:
+        if has_solution(test_solver):
             min_bound = float('-inf')
         else:
             min_bound = min_val_candidate
@@ -102,12 +103,12 @@ def _find_bounds(model: Z3Model,
     opt_max.add(model.constraints)
     opt_max.maximize(var)
     max_bound: float | str = "ERROR"
-    if opt_max.check() == z3.sat:
+    if has_solution(opt_max):
         max_val_candidate = _get_value_from_z3_model(opt_max.model(), var, ftype)
         test_solver = z3.Solver(ctx=model.ctx)
         test_solver.add(model.constraints)
         test_solver.add(var > max_val_candidate)
-        if test_solver.check() == z3.sat:
+        if has_solution(test_solver):
             max_bound = float('inf')
         else:
             max_bound = max_val_candidate
@@ -129,7 +130,7 @@ def _find_string_length_bounds_safe(model: Z3Model,
     opt_min.add(model.constraints)
     opt_min.minimize(len_var)
     min_bound: float | str = "ERROR"
-    if opt_min.check() == z3.sat:
+    if has_solution(opt_min):
         min_bound = max(0, _get_value_from_z3_model(opt_min.model(), len_var, FeatureType.INTEGER))
     else:
         return "UNSAT", "UNSAT", False
@@ -142,7 +143,7 @@ def _find_string_length_bounds_safe(model: Z3Model,
 
     max_bound: float | str = "ERROR"
 
-    if opt_max.check() == z3.sat:
+    if has_solution(opt_max):
         max_val_candidate = _get_value_from_z3_model(opt_max.model(), len_var, FeatureType.INTEGER)
 
         # PRUEBA DE ILIMITACIÓN: ¿Permite el modelo una longitud mayor al límite?
@@ -150,7 +151,7 @@ def _find_string_length_bounds_safe(model: Z3Model,
         test_unbounded_solver.add(model.constraints)
         test_unbounded_solver.add(len_var > MAX_ANALYSIS_LENGTH_BOUND)
 
-        if test_unbounded_solver.check() == z3.sat:
+        if has_solution(test_unbounded_solver):
             max_bound = float('inf')
             was_capped = True
         else:

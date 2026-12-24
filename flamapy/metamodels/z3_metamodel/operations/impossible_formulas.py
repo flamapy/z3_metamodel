@@ -6,6 +6,7 @@ from flamapy.metamodels.z3_metamodel.models import Z3Model
 from flamapy.metamodels.z3_metamodel.operations.relevant_constraints import (
     relevant_constraints,
 )
+from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
 
 Key = TypeVar('Key')
 RANDOM_PHASES = 5  # the value of Z3's phase_selection
@@ -74,8 +75,7 @@ def _by_models(constraints: list[z3.BoolRef], ctx: z3.Context,
                formulas: Mapping[Key, z3.BoolRef]) -> list[Key]:
     """Each call asks for a model of at least one pending formula and discards all those that the
     model satisfies; random phases make the models differ. When there is none, the formulas left
-    are proven, all at once. If Z3 cannot decide them together, each one is tried alone, and
-    only those it proves are returned.
+    are proven, all at once. If Z3 cannot decide them together, each one is tried alone.
     """
     solver = _solver(constraints, ctx)
     solver.set('phase_selection', RANDOM_PHASES)
@@ -92,5 +92,5 @@ def _by_models(constraints: list[z3.BoolRef], ctx: z3.Context,
         if status == z3.unsat:
             break
         if status == z3.unknown:
-            return [key for key, formula in pending.items() if solver.check(formula) == z3.unsat]
+            return [key for key, formula in pending.items() if not has_solution(solver, formula)]
     return list(pending)

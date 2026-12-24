@@ -9,6 +9,7 @@ from flamapy.metamodels.configuration_metamodel.models import Configuration
 from flamapy.metamodels.z3_metamodel.models import Z3Model
 from flamapy.metamodels.z3_metamodel.operations.unlimited_values import UnlimitedValues
 from flamapy.metamodels.fm_metamodel.models import FeatureType
+from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
 
 
 LOGGER = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ def configurations(model: Z3Model,
 
     # 4. Enumerate all solutions
     configurations = []
-    while solver.check() == z3.sat:
+    while has_solution(solver):
         m = solver.model()
         unlimited_values.check_solution(m)
         config_elements = {}

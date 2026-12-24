@@ -11,6 +11,7 @@ from flamapy.metamodels.z3_metamodel.operations.interfaces import (
     AttributeOptimization,
     OptimizationGoal
 )
+from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
 from flamapy.metamodels.z3_metamodel.operations.unlimited_values import UnlimitedValues
 
 
@@ -88,7 +89,7 @@ def optimize_single_objective(z3_model: Z3Model,
     else:
         _ = solver_opt.maximize(expr)
 
-    if solver_opt.check() != z3.sat:
+    if not has_solution(solver_opt):
         return []
 
     # 1. Obtener el modelo óptimo (la primera solución)
@@ -109,7 +110,7 @@ def optimize_single_objective(z3_model: Z3Model,
     unlimited_values = _unlimited_values(z3_model, solver_enum)
 
     # 4. Bucle para enumerar todas las configuraciones con el valor óptimo
-    while solver_enum.check() == z3.sat:
+    while has_solution(solver_enum):
         m = solver_enum.model()
         unlimited_values.check_solution(m)
 
@@ -162,7 +163,7 @@ def optimize_multi_objective(
     solver = z3.Solver(ctx=z3_model.ctx)
     solver.add(z3_model.constraints)
 
-    while solver.check() == z3.sat:
+    while has_solution(solver):
         m = solver.model()
 
         attr_values = {
@@ -213,7 +214,7 @@ def enumerate_configurations_for_objectives(
     results = []
     unlimited_values = _unlimited_values(z3_model, solver)
 
-    while solver.check() == z3.sat:
+    while has_solution(solver):
         m = solver.model()
         unlimited_values.check_solution(m)
 

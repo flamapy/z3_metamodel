@@ -6,6 +6,7 @@ from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import SatisfiableConfiguration
 from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 from flamapy.metamodels.z3_metamodel.models import Z3Model
+from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
 
 
 class Z3SatisfiableConfiguration(SatisfiableConfiguration):
@@ -58,4 +59,4 @@ def satisfiable_configuration(z3_model: Z3Model, configuration: Configuration) -
     solver.add(config_ctcs)
 
     # 4. Check satisfiability
-    return solver.check() == z3.sat
+    return has_solution(solver)
