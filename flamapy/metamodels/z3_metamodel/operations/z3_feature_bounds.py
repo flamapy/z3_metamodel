@@ -57,8 +57,10 @@ class Z3FeatureBounds(Operation):
 
 def _get_value_from_z3_model(m: z3.ModelRef, var: z3.ExprRef, ftype: FeatureType) -> float | int:
     """Extrae el valor de una expresión Z3 y lo convierte a tipo Python."""
-    val = m.evaluate(var, model_completion=True)
+    return _to_number(m.evaluate(var, model_completion=True), ftype)
 
+
+def _to_number(val: z3.ExprRef, ftype: FeatureType) -> float | int:
     if ftype == FeatureType.INTEGER:
         if z3.is_int_value(val):
             return val.as_long()
@@ -66,7 +68,7 @@ def _get_value_from_z3_model(m: z3.ModelRef, var: z3.ExprRef, ftype: FeatureType
 
     elif ftype == FeatureType.REAL:
         # Usa is_rational_value para la verificación de valores reales/racionales
-        if z3.is_rational_value(val) or z3.is_algebraic_number(val):
+        if z3.is_rational_value(val) or z3.is_algebraic_value(val):
             precision = getattr(Z3Model, 'DEFAULT_PRECISION', 6)
             return float(val.as_decimal(precision).rstrip('?'))
         return float(str(val))
@@ -77,43 +79,41 @@ def _get_value_from_z3_model(m: z3.ModelRef, var: z3.ExprRef, ftype: FeatureType
 def _find_bounds(model: Z3Model,
                  var: z3.ExprRef,
                  ftype: FeatureType) -> tuple[float | str, float | str]:
-    """Determina los límites min/max de una variable Z3 NUMÉRICA."""
-    solver_check = z3.Solver(ctx=model.ctx)
-    solver_check.add(model.constraints)
-    if not has_solution(solver_check):
+    """The lowest and the highest value of a number. A limit that is not reached, as in T < 5,
+    is given by its value, 5."""
+    solver = z3.Solver(ctx=model.ctx)
+    solver.add(model.constraints)
+    if not has_solution(solver):
         return "UNSAT", "UNSAT"
+    return _find_bound(model, var, ftype, -1), _find_bound(model, var, ftype, 1)
 
-    # Minimización (min_bound)
-    opt_min = z3.Optimize(ctx=model.ctx)
-    opt_min.add(model.constraints)
-    opt_min.minimize(var)
-    min_bound: float | str = "ERROR"
-    if has_solution(opt_min):
-        min_val_candidate = _get_value_from_z3_model(opt_min.model(), var, ftype)
-        test_solver = z3.Solver(ctx=model.ctx)
-        test_solver.add(model.constraints)
-        test_solver.add(var < min_val_candidate)
-        if has_solution(test_solver):
-            min_bound = float('-inf')
-        else:
-            min_bound = min_val_candidate
 
-    # Maximización (max_bound)
-    opt_max = z3.Optimize(ctx=model.ctx)
-    opt_max.add(model.constraints)
-    opt_max.maximize(var)
-    max_bound: float | str = "ERROR"
-    if has_solution(opt_max):
-        max_val_candidate = _get_value_from_z3_model(opt_max.model(), var, ftype)
-        test_solver = z3.Solver(ctx=model.ctx)
-        test_solver.add(model.constraints)
-        test_solver.add(var > max_val_candidate)
-        if has_solution(test_solver):
-            max_bound = float('inf')
-        else:
-            max_bound = max_val_candidate
+def _find_bound(model: Z3Model, var: Any, ftype: FeatureType, sign: int) -> float | str:
+    optimizer = z3.Optimize(ctx=model.ctx)
+    optimizer.add(model.constraints)
+    objective = optimizer.maximize(var) if sign > 0 else optimizer.minimize(var)
+    if not has_solution(optimizer):
+        return "ERROR"
 
-    return min_bound, max_bound
+    def is_exceeded(value: Any) -> bool:
+        solver = z3.Solver(ctx=model.ctx)  # a new one: Z3 can do more in the first question
+        solver.add(model.constraints)
+        solver.add(var > value if sign > 0 else var < value)
+        return has_solution(solver)
+
+    # The exact value is the one to compare with: a rounded one has others beyond.
+    best = optimizer.model().evaluate(var, model_completion=True)
+    if not is_exceeded(best):
+        return _to_number(best, ftype)
+    # Perhaps there is a limit that is not reached. What the optimizer returns is a multiple of
+    # infinity, plus a number, plus a multiple of epsilon. With products of variables the number
+    # can be far from the limit, so there have to be values as near as the decimals given.
+    infinity, limit, _ = (optimizer.upper_values(objective) if sign > 0
+                          else optimizer.lower_values(objective))
+    near = z3.Q(1, 10 ** Z3Model.DEFAULT_PRECISION, ctx=model.ctx)
+    if infinity.as_long() == 0 and not is_exceeded(limit) and is_exceeded(limit - sign * near):
+        return _to_number(limit, ftype)
+    return sign * float('inf')
 
 
 def _find_string_length_bounds_safe(model: Z3Model,

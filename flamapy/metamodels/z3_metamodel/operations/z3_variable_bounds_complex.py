@@ -9,6 +9,8 @@ from flamapy.core.operations import Operation
 from flamapy.metamodels.z3_metamodel.models import Z3Model
 from flamapy.metamodels.fm_metamodel.models import FeatureType
 from flamapy.metamodels.z3_metamodel.operations.solving import has_solution
+from flamapy.metamodels.z3_metamodel.operations.z3_feature_bounds import (
+    _find_bounds, _get_value_from_z3_model)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -40,76 +42,6 @@ class Z3VariableBounds(Operation):
         z3_model = cast(Z3Model, model)
         self._result = variable_bounds_logic(z3_model, self._variable_name)
         return self
-
-
-def _get_value_from_z3_model(m: z3.ModelRef, var: z3.ExprRef, ftype: FeatureType) -> float | int:
-    """Extracts the value of a Z3 expression in model m and converts it to a Python type."""
-    val = m.evaluate(var, model_completion=True)
-
-    if ftype == FeatureType.INTEGER:
-        if z3.is_int_value(val):
-            return val.as_long()
-        return int(str(val))
-
-    elif ftype == FeatureType.REAL:
-        if z3.is_rational_value(val) or z3.is_algebraic_value(val):
-            precision = Z3Model.DEFAULT_PRECISION
-            return float(val.as_decimal(precision).rstrip('?'))
-        return float(str(val))
-
-    raise TypeError(f"Variable type {ftype} not numeric.")
-
-
-def _find_bounds(model: Z3Model,
-                 var: z3.ExprRef,
-                 ftype: FeatureType) -> tuple[float | str, float | str]:
-    """Determine the lower and upper bound (min/max) of a Z3 NUMERIC variable,
-    handling unlimited cases (+/- Infinity) and UNSAT.
-    """
-    solver_check = z3.Solver(ctx=model.ctx)
-    solver_check.add(model.constraints)
-    if not has_solution(solver_check):
-        return "UNSAT", "UNSAT"
-
-    # Lower Bound (Minimization)
-    opt_min = z3.Optimize(ctx=model.ctx)
-    opt_min.add(model.constraints)
-    opt_min.minimize(var)
-
-    min_bound: float | str = "ERROR"
-    if has_solution(opt_min):
-        min_val_candidate = _get_value_from_z3_model(opt_min.model(), var, ftype)
-
-        # Test: Is there a value less than the candidate, subject to the constraints?
-        test_solver = z3.Solver(ctx=model.ctx)
-        test_solver.add(model.constraints)
-        test_solver.add(var < min_val_candidate)
-
-        if has_solution(test_solver):
-            min_bound = float('-inf')
-        else:
-            min_bound = min_val_candidate
-
-    # Upper Bound (Maximization) ---
-    opt_max = z3.Optimize(ctx=model.ctx)
-    opt_max.add(model.constraints)
-    opt_max.maximize(var)
-
-    max_bound: float | str = "ERROR"
-    if has_solution(opt_max):
-        max_val_candidate = _get_value_from_z3_model(opt_max.model(), var, ftype)
-
-        # Test: Is there a value greater than the candidate, subject to the constraints?
-        test_solver = z3.Solver(ctx=model.ctx)
-        test_solver.add(model.constraints)
-        test_solver.add(var > max_val_candidate)
-
-        if has_solution(test_solver):
-            max_bound = float('inf')
-        else:
-            max_bound = max_val_candidate
-
-    return min_bound, max_bound
 
 
 def _find_string_length_bounds_safe(model: Z3Model,
