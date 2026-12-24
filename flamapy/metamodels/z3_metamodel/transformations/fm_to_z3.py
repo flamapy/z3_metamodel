@@ -345,9 +345,13 @@ class FmToZ3(ModelToModel):
         variable = self.destination_model.get_variable(node.data)
         if variable is not None:
             return self._get_feature_term_expression(variable, parent)
-        if '.' in node.data:
+        is_added = parent.data in (ASTOperation.SUM, ASTOperation.AVG)
+        # The attribute price inside cost: sum(cost.price). Not if cost is a feature that has it.
+        is_nested = (is_added and node.data in self.destination_model.attributes
+                     and find_feature_and_attribute(self.destination_model, node.data) is None)
+        if '.' in node.data and not is_nested:
             return self._get_attribute_term_expression(node.data)
-        if node.is_feature() and parent.data not in (ASTOperation.SUM, ASTOperation.AVG):
+        if node.is_feature() and not is_added:
             # A reference that names nothing (e.g. a misspelled feature). Only sum/avg take a
             # bare name that is not a feature: the attribute they aggregate.
             raise FlamaException(f"'{node.data}' is not a feature of the model")
