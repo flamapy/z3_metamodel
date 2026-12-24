@@ -7,7 +7,10 @@ from flamapy.core.exceptions import FlamaException
 from flamapy.metamodels.configuration_metamodel.models import Configuration
 from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 from flamapy.metamodels.z3_metamodel.models import Z3Model
-from flamapy.metamodels.z3_metamodel.operations import Z3Configurations, Z3ConfigurationsNumber
+from flamapy.metamodels.z3_metamodel.operations import (
+    Z3AttributeOptimization, Z3Configurations, Z3ConfigurationsNumber
+)
+from flamapy.metamodels.z3_metamodel.operations.interfaces import OptimizationGoal
 from flamapy.metamodels.z3_metamodel.transformations import FmToZ3
 
 FEATURES = """features
@@ -17,7 +20,7 @@ FEATURES = """features
             Integer K
             Real R
             String T
-            B
+            B {Price 5, Weight 2}
 constraints
 """
 
@@ -68,3 +71,31 @@ def test_a_partial_configuration_can_make_them_finite(tmp_path: Path) -> None:
     operation = Z3ConfigurationsNumber()
     operation.set_partial_configuration(Configuration({'N': 7}))
     assert operation.execute(_model(tmp_path, 'N > 3', '!K', '!R', '!T')).get_result() == 2
+
+
+@pytest.mark.parametrize('attributes', [
+    {'Price': OptimizationGoal.MAXIMIZE},
+    {'Price': OptimizationGoal.MAXIMIZE, 'Weight': OptimizationGoal.MINIMIZE},
+])
+def test_the_best_configurations_can_be_infinite_too(
+        tmp_path: Path, attributes: dict[str, OptimizationGoal]) -> None:
+    def optimize(*constraints: str) -> int:
+        operation = Z3AttributeOptimization()
+        operation.set_attributes(attributes)
+        return len(operation.execute(_model(tmp_path, *constraints)).get_result())
+
+    with pytest.raises(FlamaException, match="infinite.*feature 'N'"):
+        optimize('N > 3', '!K', '!R', '!T')
+    with pytest.raises(FlamaException, match="infinite.*feature 'R'"):
+        optimize('!N', '!K', 'R > 0 & R < 1', '!T')
+    # 3 values of N in the best ones: with B, and also without it when it weighs.
+    assert optimize('N >= 1 & N <= 3', '!K', '!R', '!T') == 3 * len(attributes)
+
+
+def test_the_best_configurations_can_be_finite_in_an_infinite_model(tmp_path: Path) -> None:
+    model = _model(tmp_path, 'N >= 1', 'B => N == 2', '!K', '!R', '!T')
+    with pytest.raises(FlamaException, match='infinite'):
+        Z3ConfigurationsNumber().execute(model)
+    operation = Z3AttributeOptimization()
+    operation.set_attributes({'Price': OptimizationGoal.MAXIMIZE})
+    assert len(operation.execute(model).get_result()) == 1

@@ -3,14 +3,11 @@ from typing import Any, cast, Optional
 
 import z3
 
-from flamapy.core.exceptions import FlamaException
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import Configurations
 from flamapy.metamodels.configuration_metamodel.models import Configuration
 from flamapy.metamodels.z3_metamodel.models import Z3Model
-from flamapy.metamodels.z3_metamodel.operations.unlimited_values import (
-    UnlimitedValues, why_infinite
-)
+from flamapy.metamodels.z3_metamodel.operations.unlimited_values import UnlimitedValues
 from flamapy.metamodels.fm_metamodel.models import FeatureType
 
 
@@ -92,17 +89,13 @@ def configurations(model: Z3Model,
     # 3. Infinite solutions cannot be enumerated
     unlimited_values = UnlimitedValues(list(solver.assertions()), list(model.features.values()),
                                        model.ctx)
-    unlimited = unlimited_values.without_limits()
-    if unlimited is not None:
-        raise FlamaException(why_infinite(unlimited))
+    unlimited_values.check()
 
     # 4. Enumerate all solutions
     configurations = []
     while solver.check() == z3.sat:
         m = solver.model()
-        unlimited = unlimited_values.around(m)
-        if unlimited is not None:
-            raise FlamaException(why_infinite(unlimited))
+        unlimited_values.check_solution(m)
         config_elements = {}
         block: list[Any] = []
         for feature, feature_info in model.features.items():

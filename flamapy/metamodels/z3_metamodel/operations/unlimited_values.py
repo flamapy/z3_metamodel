@@ -8,6 +8,7 @@ from typing import Any, Optional, cast
 
 import z3
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.metamodels.fm_metamodel.models import FeatureType
 from flamapy.metamodels.z3_metamodel.models.z3_model import FeatureInfo
 from flamapy.metamodels.z3_metamodel.operations.z3_feature_bounds import (
@@ -35,6 +36,15 @@ class UnlimitedValues:
         typed = any(f.ftype != FeatureType.BOOLEAN for f in features)
         self._terms = list(_subterms(constraints)) if typed else []
         self._is_linear = not any(_is_nonlinear(term) for term in self._terms)
+
+    def check(self) -> None:
+        """Raise a FlamaException if a feature has no limits. To call before listing."""
+        _refuse(self.without_limits())
+
+    def check_solution(self, solution: z3.ModelRef) -> None:
+        """Raise a FlamaException if there are infinite solutions like this one. To call with
+        each one that is listed."""
+        _refuse(self.around(solution))
 
     def without_limits(self) -> Optional[FeatureInfo]:
         """A selected number that can be as large or as small as wanted, or a text that can be
@@ -98,7 +108,12 @@ class UnlimitedValues:
                 yield term == solution.evaluate(term, model_completion=True)
 
 
-def why_infinite(feature: FeatureInfo) -> str:
+def _refuse(feature: Optional[FeatureInfo]) -> None:
+    if feature is not None:
+        raise FlamaException(_why_infinite(feature))
+
+
+def _why_infinite(feature: FeatureInfo) -> str:
     if feature.ftype == FeatureType.STRING:
         # It may have a limit, but the texts under it are more than anybody can list.
         return (f"The model has too many configurations, or infinite, because the String feature "

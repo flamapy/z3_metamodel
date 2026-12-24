@@ -11,6 +11,7 @@ from flamapy.metamodels.z3_metamodel.operations.interfaces import (
     AttributeOptimization,
     OptimizationGoal
 )
+from flamapy.metamodels.z3_metamodel.operations.unlimited_values import UnlimitedValues
 
 
 class Z3AttributeOptimization(AttributeOptimization):
@@ -18,7 +19,8 @@ class Z3AttributeOptimization(AttributeOptimization):
 
     The optimization is based on the sum of the attribute values across all selected features.
 
-    It returns all configurations in the Pareto front for the specified objetives.
+    It returns all configurations in the Pareto front for the specified objetives. It raises a
+    FlamaException when they are infinite.
     """
 
     def __init__(self) -> None:
@@ -104,10 +106,12 @@ def optimize_single_objective(z3_model: Z3Model,
     solver_enum.add(expr == opt_val_z3)
 
     results: list[tuple[Configuration, dict[str, int | float]]] = []
+    unlimited_values = _unlimited_values(z3_model, solver_enum)
 
     # 4. Bucle para enumerar todas las configuraciones con el valor óptimo
     while solver_enum.check() == z3.sat:
         m = solver_enum.model()
+        unlimited_values.check_solution(m)
 
         # Usamos el valor Python óptimo ya calculado (opt_val_py) para el resultado.
         # Sabemos que 'val' debe ser igual a 'opt_val_py' debido a la restricción añadida.
@@ -207,9 +211,11 @@ def enumerate_configurations_for_objectives(
             solver.add(expr == z3.IntVal(val, ctx=z3_model.ctx))
 
     results = []
+    unlimited_values = _unlimited_values(z3_model, solver)
 
     while solver.check() == z3.sat:
         m = solver.model()
+        unlimited_values.check_solution(m)
 
         config, block = extract_configuration(z3_model, m)
         results.append(config)
@@ -217,6 +223,14 @@ def enumerate_configurations_for_objectives(
         solver.add(z3.Or(block))
 
     return results
+
+
+def _unlimited_values(z3_model: Z3Model, solver: z3.Solver) -> UnlimitedValues:
+    """The check that the solutions of this solver can be listed, done already for its limits."""
+    unlimited_values = UnlimitedValues(list(solver.assertions()),
+                                       list(z3_model.features.values()), z3_model.ctx)
+    unlimited_values.check()
+    return unlimited_values
 
 
 def _z3_to_number(val: z3.ExprRef) -> int | float:
